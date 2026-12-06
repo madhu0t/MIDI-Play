@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MIDI Deck</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+/* VOICE: a working instrument panel — calm, precise, tactile.
+   IDEA: the front panel of an arranger keyboard: backlit LCD, transport keys, a channel mixer.
+   PICTURE: the LCD + transport is the hero; the 16-strip mixer is the second picture.
+   COLOUR and TYPE: graphite/bone panel, ice-blue LCD, one signal red; Barlow + Barlow Condensed, LCD in Share Tech Mono.
+   LAYOUT: title, LCD + transport, tempo/transpose/master row, mixer, playlist. Stacks under 600px. */
+:root{color-scheme:light dark;--bg:light-dark(#e6e5e0,#16171a);--panel:light-dark(#f7f6f2,#212227);--ink:light-dark(#1b1c1f,#ecebe6);--ink2:light-dark(#5b5d64,#9c9ea6);--line:light-dark(#d2d0c9,#33353b);--lcd:#c6eaff;--lcdink:#0a2737;--red:#ff4d3d;--blue:#2f86ff;--knob:light-dark(#2a2b30,#e9e8e3)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:clamp(16px,3vw,40px) max(4vw,14px)}
+h1{font:600 clamp(28px,4vw,40px)/1.05 "Barlow Condensed",sans-serif;margin:0}
+h2{font:600 20px/1.2 "Barlow Condensed",sans-serif;margin:0 0 10px}
+.sub{color:var(--ink2);margin:4px 0 0;font-size:15px}
+button,.btn{font:500 15px Barlow,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover,.btn:hover{border-color:var(--ink2)}
+button:focus-visible,input:focus-visible,.btn:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+input[type=range]{accent-color:var(--red);width:100%;height:28px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between;margin-bottom:18px}
+.files{display:flex;flex-wrap:wrap;gap:8px}
+.btn{display:inline-flex;align-items:center;gap:6px}
+.btn input{position:absolute;width:1px;height:1px;opacity:0}
+.primary{background:var(--red);border-color:var(--red);color:#fff}
+</style>
+<header class="top">
+  <div>
+    <h1>MIDI Deck</h1>
+    <p class="sub">A SoundFont MIDI player with live tempo, transpose and per-channel mixing.</p>
+  </div>
+  <div class="files">
+    <label class="btn primary">Open MIDI files<input id="midiIn" type="file" accept=".mid,.midi,.kar,.rmi,.smf" multiple></label>
+    <label class="btn">Load SoundFont<input id="sfIn" type="file" accept=".sf2,.sf3,.dls"></label>
+  </div>
+</header>
+
+<style>
+.deck{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;background:var(--knob);border-radius:22px;padding:clamp(14px,2.2vw,24px);box-shadow:0 18px 40px -24px #0008}
+.lcd{background:linear-gradient(180deg,#d4f0ff,var(--lcd));color:var(--lcdink);border-radius:12px;padding:16px 18px;font-family:"Share Tech Mono",monospace;box-shadow:inset 0 2px 10px #0a273733;position:relative;min-height:212px;display:flex;flex-direction:column;gap:10px}
+.lcd .song{font-size:clamp(20px,2.6vw,28px);line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lcd .meta{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:auto}
+.lcd .meta div{border-top:1px solid #0a273733;padding-top:6px}
+.lcd small{display:block;font-size:13px;opacity:.7}
+.lcd b{font-weight:400;font-size:clamp(18px,2.2vw,26px);white-space:nowrap}
+.lcd .status{font-size:14px;opacity:.75;min-height:1.4em}
+.seek{display:flex;align-items:center;gap:10px;font-size:15px}
+.seek input{accent-color:var(--lcdink)}
+.seek span{white-space:nowrap}
+.transport{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-content:center}
+.transport button{min-height:64px;border-radius:14px;font-size:15px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:light-dark(#3a3b41,#f6f5f1);color:light-dark(#f2f1ec,#1b1c1f);border:0;box-shadow:0 3px 0 light-dark(#111,#aaa9a4)}
+.transport button:active{transform:translateY(2px);box-shadow:0 1px 0 light-dark(#111,#aaa9a4)}
+.transport svg{width:22px;height:22px;fill:currentColor}
+.transport #play{grid-column:span 3;min-height:76px;background:var(--red);color:#fff;box-shadow:0 3px 0 #a3271c}
+.transport button.on{outline:3px solid var(--red);outline-offset:-3px}
+.led{width:8px;height:8px;border-radius:50%;background:#555;display:inline-block}
+.on .led{background:var(--red);box-shadow:0 0 8px var(--red)}
+@media(max-width:760px){.deck{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){.lcd .meta{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section class="deck" aria-label="Player">
+  <div class="lcd" aria-live="polite">
+    <div class="song" id="songName">Loading…</div>
+    <div class="status" id="status">Preparing the synthesizer</div>
+    <div class="seek"><span id="tNow">0:00</span><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position"><span id="tEnd">0:00</span></div>
+    <div class="meta">
+      <div><small>Tempo</small><b id="lBpm">—</b></div>
+      <div><small>Speed</small><b id="lRate">100%</b></div>
+      <div><small>Key</small><b id="lKey">—</b></div>
+      <div><small>Transpose</small><b id="lTr">0</b></div>
+    </div>
+  </div>
+  <div class="transport">
+    <button id="play" disabled><svg viewBox="0 0 24 24" id="playIco"><path d="M7 4v16l13-8z"/></svg><span id="playTxt">Play</span></button>
+    <button id="prev" disabled><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>Prev</button>
+    <button id="stop" disabled><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>Stop</button>
+    <button id="next" disabled><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>Next</button>
+    <button id="loop" class="on" style="grid-column:span 3;min-height:48px;flex-direction:row;gap:8px"><span class="led"></span>Loop song</button>
+  </div>
+</section>
+
+<style>
+.ctl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:16px}
+.big{font:600 34px/1 "Barlow Condensed",sans-serif;white-space:nowrap}
+.big small{font-size:16px;color:var(--ink2);font-weight:500;margin-left:6px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.row button{min-width:52px}
+.hint{color:var(--ink2);font-size:14px;margin:8px 0 0}
+.bpmIn{display:flex;gap:8px;align-items:center;margin-top:10px}
+.bpmIn input{font:16px Barlow,sans-serif;width:90px;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink)}
+.lbl{display:flex;justify-content:space-between;font-size:14px;color:var(--ink2);margin-top:8px}
+@media(max-width:900px){.ctl{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ctl .card:last-child{grid-column:1/-1}}
+@media(max-width:600px){.ctl{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="ctl">
+  <div class="card">
+    <h2>Tempo</h2>
+    <div class="big" id="tempoBig">100%<small>— BPM</small></div>
+    <input id="rate" type="range" min="25" max="200" step="1" value="100" aria-label="Speed percent">
+    <div class="row">
+      <button data-rate="-5">−5%</button><button data-rate="-1">−1%</button><button data-rate="1">+1%</button><button data-rate="5">+5%</button><button id="rateReset">Reset</button>
+    </div>
+    <div class="bpmIn"><input id="bpmTarget" type="number" min="20" max="400" placeholder="BPM" aria-label="Target BPM"><button id="bpmSet">Set BPM</button></div>
+    <p class="hint">Changes are instant and don't alter pitch. Keys: [ and ]</p>
+  </div>
+  <div class="card">
+    <h2>Transpose</h2>
+    <div class="big" id="trBig">0<small>semitones</small></div>
+    <input id="tr" type="range" min="-12" max="12" step="1" value="0" aria-label="Transpose semitones">
+    <div class="row">
+      <button data-tr="-1">♭ −1</button><button data-tr="1">♯ +1</button><button data-tr="-12">−Oct</button><button data-tr="12">+Oct</button><button id="trReset">Reset</button>
+    </div>
+    <p class="hint" id="keyHint">Drum channels are never shifted. Keys: − and =</p>
+  </div>
+  <div class="card">
+    <h2>Master</h2>
+    <div class="lbl"><span>Volume</span><span id="volV">80%</span></div>
+    <input id="vol" type="range" min="0" max="150" value="80" aria-label="Master volume">
+    <div class="lbl"><span>Reverb</span><span id="revV">100%</span></div>
+    <input id="rev" type="range" min="0" max="200" value="100" aria-label="Reverb amount">
+    <div class="lbl"><span>Chorus</span><span id="choV">100%</span></div>
+    <input id="cho" type="range" min="0" max="200" value="100" aria-label="Chorus amount">
+  </div>
+</section>
+
+<style>
+.mixHead{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin:28px 0 10px}
+.mixHead .row{margin:0}
+.mixer{display:flex;gap:8px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x proximity}
+.strip{flex:0 0 92px;scroll-snap-align:start;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 8px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.strip.idle{opacity:.55}
+.strip .ch{font:600 18px "Barlow Condensed",sans-serif}
+.strip .ins{font-size:13px;line-height:1.2;text-align:center;height:32px;overflow:hidden;color:var(--ink2);width:100%}
+.fwrap{display:flex;gap:6px;align-items:stretch;height:150px}
+.meter{width:8px;border-radius:4px;background:var(--line);position:relative;overflow:hidden}
+.meter i{position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(0deg,#33c27a,#ffd23d 70%,var(--red));transition:height .08s}
+.strip input[type=range]{writing-mode:vertical-lr;direction:rtl;width:30px;height:150px}
+.strip .val{font-size:13px;color:var(--ink2);white-space:nowrap}
+.ms{display:flex;gap:4px;width:100%}
+.ms button{flex:1;min-height:36px;padding:0;font-weight:600;border-radius:8px}
+.ms .m.on{background:var(--red);border-color:var(--red);color:#fff}
+.ms .s.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.drum{font-size:12px;color:var(--ink2)}
+</style>
+<div class="mixHead">
+  <h2 style="margin:0">Mixer</h2>
+  <div class="row">
+    <button id="showAll">Show all channels</button>
+    <button id="mixReset">Reset mixer</button>
+  </div>
+</div>
+<section class="mixer" id="mixer" aria-label="Channel mixer"></section>
+<p class="hint">M mutes a channel, S solos it (several can be soloed). Faders go up to 150%. Number keys 1–9 and 0 toggle mute on channels 1–10.</p>
+
+<style>
+.pl{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.pl button{width:100%;text-align:left;display:flex;gap:10px;align-items:center;justify-content:space-between}
+.pl button.cur{border-color:var(--red);box-shadow:inset 3px 0 0 var(--red)}
+.pl span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl small{color:var(--ink2);white-space:nowrap}
+.drop{border:2px dashed var(--line);border-radius:16px;padding:22px;text-align:center;color:var(--ink2);margin-top:28px}
+@media (hover:none){.drop{display:none}}
+.drop.over{border-color:var(--red);color:var(--ink)}
+</style>
+<section style="margin-top:28px">
+  <h2>Playlist</h2>
+  <ul class="pl" id="pl"></ul>
+  <div class="drop" id="drop">Drop MIDI files (or a .sf2 / .sf3 SoundFont) anywhere on this page.</div>
+  <p class="hint">The demo groove is generated by the page so you can try the controls right away. Sounds: GeneralUser GS by S. Christian Collins. Synth engine: SpessaSynth. Space plays or pauses, ← and → jump 5 seconds.</p>
+</section>
+</div>
+
+<script type="module">
+import { WorkletSynthesizer, Sequencer } from "./synth.js";
+{
+const $ = id => document.getElementById(id);
+const KEYS = ["C","C♯","D","E♭","E","F","F♯","G","A♭","A","B♭","B"];
+const st = { rate:100, tr:0, songs:[], loop:true, showAll:false, used:new Set(), drum:[], mute:[], solo:[], gain:[], names:[], key:null, ready:false };
+let ctx, synth, seq, master, seeking = false;
+
+const status = t => { $("status").textContent = t; };
+const fmt = s => { s = Math.max(0, s|0); return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0"); };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ---------- demo groove: a tiny Standard MIDI File built in code ---------- */
+function demoMidi(){
+  const ppq = 480, ev = [];
+  const add = (t, ...b) => ev.push([t, b]);
+  const note = (t, ch, n, v, d) => { add(t, 0x90|ch, n, v); add(t+d, 0x80|ch, n, 0); };
+  add(0, 0xC0, 4); add(0, 0xC1, 33); add(0, 0xC2, 48); add(0, 0xC3, 73);
+  add(0, 0xB2, 7, 70); add(0, 0xB3, 7, 80); add(0, 0xB0, 91, 50);
+  const prog = [[60,64,67,36],[57,60,64,33],[53,57,60,41],[55,59,62,43]];
+  const mel = [72,74,76,79, 76,74,72,69, 69,72,74,72, 71,74,79,77];
+  for (let bar=0; bar<8; bar++){
+    const t0 = bar*4*ppq, [a,b,c,root] = prog[bar%4];
+    for (const beat of [0,2]) for (const n of [a,b,c]) note(t0+beat*ppq, 0, n, 78, ppq*1.8);
+    note(t0, 1, root, 100, ppq*0.9); note(t0+1.5*ppq, 1, root, 85, ppq*0.4); note(t0+2*ppq, 1, root+7, 95, ppq*0.9); note(t0+3.5*ppq, 1, root+12, 80, ppq*0.4);
+    for (const n of [a+12,c+12]) note(t0, 2, n, 60, ppq*3.9);
+    if (bar>=4) for (let i=0;i<4;i++) note(t0+i*ppq, 3, mel[((bar-4)*4+i)%16], 88, ppq*0.9);
+    for (let i=0;i<8;i++) note(t0+i*ppq/2, 9, 42, i%2?60:85, ppq/4);
+    note(t0, 9, 36, 110, ppq/2); note(t0+2.5*ppq, 9, 36, 90, ppq/2); note(t0+2*ppq, 9, 36, 105, ppq/2);
+    note(t0+ppq, 9, 38, 100, ppq/2); note(t0+3*ppq, 9, 38, 105, ppq/2);
+  }
+  ev.sort((x,y) => x[0]-y[0] || (x[1][0]&0xF0) - (y[1][0]&0xF0));
+  const tr = [0, 0xFF,0x51,3, 0x09,0x27,0xC0]; // 100 BPM
+  const vlq = n => { const o=[n&127]; while(n>>=7) o.unshift((n&127)|128); return o; };
+  let last = 0;
+  for (const [t,b] of ev){ const d = Math.round(t)-last; last = Math.round(t); tr.push(...vlq(d), ...b); }
+  tr.push(0, 0xFF,0x2F,0);
+  const len = tr.length;
+  return new Uint8Array([0x4D,0x54,0x68,0x64,0,0,0,6,0,0,0,1,ppq>>8,ppq&255, 0x4D,0x54,0x72,0x6B,len>>>24,(len>>16)&255,(len>>8)&255,len&255, ...tr]).buffer;
+}
+
+/* ---------- key detection (Krumhansl–Schmuckler) ---------- */
+const MAJ=[6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88], MIN=[6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
+function detectKey(mid){
+  const h = new Array(12).fill(0);
+  for (const t of mid.tracks){
+    const off = (mid.portChannelOffsetMap||[])[t.port] || 0;
+    for (const m of t.events){
+      const s = m.statusByte;
+      if (s>=0x90 && s<=0x9F && m.data[1]>0){ const ch = (s&15)+off; if ((ch%16)!==9 && !st.drum[ch]) h[m.data[0]%12] += 1; }
+    }
+  }
+  if (h.every(v => !v)) return null;
+  const corr = (p, r) => { const mx=h.reduce((a,b)=>a+b)/12, mp=p.reduce((a,b)=>a+b)/12; let n=0,dx=0,dp=0; for(let i=0;i<12;i++){const x=h[(i+r)%12]-mx,y=p[i]-mp;n+=x*y;dx+=x*x;dp+=y*y;} return n/Math.sqrt(dx*dp); };
+  let best = {s:-2};
+  for (let r=0;r<12;r++){ for (const [p,minor] of [[MAJ,false],[MIN,true]]){ const s=corr(p,r); if (s>best.s) best={s,tonic:r,minor}; } }
+  return best;
+}
+const keyName = (k, shift) => k ? KEYS[((k.tonic+shift)%12+12)%12] + (k.minor ? " min" : " maj") : "—";
+
+/* ---------- channel parameters ---------- */
+const nCh = () => synth ? synth.midiChannels.length : 16;
+function applyChannel(i){
+  const c = synth?.midiChannels[i]; if (!c) return;
+  const anySolo = st.solo.some(Boolean);
+  c.setSystemParameter("isMuted", !!st.mute[i] || (anySolo && !st.solo[i]));
+  c.setSystemParameter("gain", (st.gain[i] ?? 100) / 100);
+  c.setSystemParameter("keyShift", st.drum[i] ? 0 : st.tr);
+}
+const applyAll = () => { for (let i=0;i<nCh();i++) applyChannel(i); };
+
+function renderMixer(){
+  let h = "";
+  for (let i=0;i<nCh();i++){
+    const used = st.used.has(i);
+    if (!st.showAll && !used && st.used.size) continue;
+    const g = st.gain[i] ?? 100;
+    h += `<div class="strip${used?"":" idle"}" data-ch="${i}">
+      <div class="ch">${i+1}${st.drum[i]?' <span class="drum">drums</span>':""}</div>
+      <div class="ins" id="ins${i}">${esc(st.names[i] || (used ? "…" : "unused"))}</div>
+      <div class="fwrap"><div class="meter"><i id="mt${i}"></i></div><input type="range" min="0" max="150" value="${g}" data-g="${i}" aria-label="Channel ${i+1} volume"></div>
+      <div class="val" id="gv${i}">${g}%</div>
+      <div class="ms"><button class="m${st.mute[i]?" on":""}" data-m="${i}" aria-pressed="${!!st.mute[i]}" title="Mute">M</button><button class="s${st.solo[i]?" on":""}" data-s="${i}" aria-pressed="${!!st.solo[i]}" title="Solo">S</button></div>
+    </div>`;
+  }
+  $("mixer").innerHTML = h || `<p class="hint">Load a MIDI file to see its channels.</p>`;
+  $("showAll").textContent = st.showAll ? "Show used channels" : "Show all channels";
+}
+$("mixer").addEventListener("input", e => { const i = e.target.dataset.g; if (i==null) return; st.gain[i] = +e.target.value; $("gv"+i).textContent = e.target.value + "%"; applyChannel(+i); });
+$("mixer").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.m != null){ const i=+b.dataset.m; st.mute[i]=!st.mute[i]; }
+  else if (b.dataset.s != null){ const i=+b.dataset.s; st.solo[i]=!st.solo[i]; }
+  else return;
+  applyAll(); renderMixer();
+});
+$("showAll").onclick = () => { st.showAll = !st.showAll; renderMixer(); };
+$("mixReset").onclick = () => { st.mute=[]; st.solo=[]; st.gain=[]; applyAll(); renderMixer(); };
+
+/* ---------- tempo & transpose ---------- */
+function setRate(v){
+  st.rate = Math.min(200, Math.max(25, Math.round(v)));
+  if (seq) seq.playbackRate = st.rate/100;
+  $("rate").value = st.rate; updateReadouts();
+}
+function setTr(v){
+  st.tr = Math.min(12, Math.max(-12, Math.round(v)));
+  $("tr").value = st.tr; applyAll(); updateReadouts();
+}
+function updateReadouts(){
+  const base = seq?.currentTempo, bpm = base ? Math.round(base * st.rate/100) : null;
+  $("tempoBig").innerHTML = `${st.rate}%<small>${bpm ? bpm+" BPM" : "— BPM"}</small>`;
+  $("lRate").textContent = st.rate + "%"; $("lBpm").textContent = bpm ?? "—";
+  const sgn = st.tr>0 ? "+"+st.tr : String(st.tr);
+  $("trBig").innerHTML = `${sgn}<small>semitones</small>`; $("lTr").textContent = sgn;
+  $("lKey").textContent = keyName(st.key, st.tr);
+  $("keyHint").textContent = st.key ? `Detected ${keyName(st.key,0)}${st.tr ? " → now " + keyName(st.key, st.tr) : ""}. Drum channels are never shifted.` : "Drum channels are never shifted. Keys: − and =";
+}
+$("rate").oninput = e => setRate(+e.target.value);
+document.querySelectorAll("[data-rate]").forEach(b => b.onclick = () => setRate(st.rate + +b.dataset.rate));
+$("rateReset").onclick = () => setRate(100);
+$("bpmSet").onclick = () => { const t = +$("bpmTarget").value, base = seq?.currentTempo; if (t>0 && base) setRate(t/base*100); };
+$("bpmTarget").onkeydown = e => { if (e.key==="Enter") $("bpmSet").click(); };
+$("tr").oninput = e => setTr(+e.target.value);
+document.querySelectorAll("[data-tr]").forEach(b => b.onclick = () => setTr(st.tr + +b.dataset.tr));
+$("trReset").onclick = () => setTr(0);
+
+/* ---------- master ---------- */
+$("vol").oninput = e => { $("volV").textContent = e.target.value+"%"; if (master) master.gain.value = e.target.value/100; };
+$("rev").oninput = e => { $("revV").textContent = e.target.value+"%"; synth?.setSystemParameter("reverbGain", e.target.value/100); };
+$("cho").oninput = e => { $("choV").textContent = e.target.value+"%"; synth?.setSystemParameter("chorusGain", e.target.value/100); };
+
+/* ---------- transport ---------- */
+async function play(){ if (!seq) return; await ctx.resume(); seq.play(); }
+let lastP = null;
+function setPlayUI(){
+  const p = !seq || seq.paused;
+  if (p === lastP) return; lastP = p;
+  $("playTxt").textContent = p ? "Play" : "Pause";
+  $("playIco").innerHTML = p ? '<path d="M7 4v16l13-8z"/>' : '<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>';
+}
+$("play").onclick = async () => { if (seq.paused) await play(); else seq.pause(); setPlayUI(); };
+$("stop").onclick = () => { seq.pause(); seq.currentTime = 0; setPlayUI(); };
+$("prev").onclick = () => { if (seq.currentTime > 3 || seq.songCount < 2) seq.currentTime = 0; else seq.songIndex = (seq.songIndex - 1 + seq.songCount) % seq.songCount; };
+$("next").onclick = () => { if (seq.songCount > 1) seq.songIndex = (seq.songIndex + 1) % seq.songCount; };
+$("loop").onclick = () => { st.loop = !st.loop; $("loop").classList.toggle("on", st.loop); if (seq) seq.loopCount = st.loop ? Infinity : 0; };
+$("seek").oninput = () => { seeking = true; $("tNow").textContent = fmt($("seek").value/1000 * (seq?.duration||0)); };
+$("seek").onchange = () => { if (seq) seq.currentTime = $("seek").value/1000 * seq.duration; seeking = false; };
+
+function renderPlaylist(){
+  $("pl").innerHTML = st.songs.map((s,i) => `<li><button data-i="${i}" class="${seq && seq.songIndex===i ? "cur" : ""}"><span>${esc(s.name)}</span><small>${i===0 && s.demo ? "demo" : ""}</small></button></li>`).join("");
+}
+$("pl").onclick = async e => { const b = e.target.closest("button"); if (!b) return; seq.songIndex = +b.dataset.i; await play(); };
+
+function loadSongs(list, autoplay){
+  st.songs = list;
+  seq.loadNewSongList(list.map(s => ({ binary: s.binary, fileName: s.name })));
+  seq.loopCount = st.loop ? Infinity : 0;
+  seq.playbackRate = st.rate/100;
+  ["play","stop","prev","next"].forEach(id => $(id).disabled = false);
+  if (autoplay) play(); else seq.pause();
+  renderPlaylist();
+}
+async function handleFiles(files){
+  const mids = [], sfs = [];
+  for (const f of files) (/\.(sf2|sf3|dls|sfogg)$/i.test(f.name) ? sfs : mids).push(f);
+  if (sfs.length) await loadSoundFont(await sfs[0].arrayBuffer(), sfs[0].name);
+  if (mids.length && st.ready){
+    const list = [];
+    for (const f of mids) list.push({ name: f.name.replace(/\.(midi?|kar|rmi|smf)$/i, ""), binary: await f.arrayBuffer() });
+    loadSongs(list, true);
+  }
+}
+$("midiIn").onchange = e => { handleFiles([...e.target.files]); e.target.value = ""; };
+$("sfIn").onchange = e => { handleFiles([...e.target.files]); e.target.value = ""; };
+addEventListener("dragover", e => { e.preventDefault(); $("drop").classList.add("over"); });
+addEventListener("dragleave", e => { if (!e.relatedTarget) $("drop").classList.remove("over"); });
+addEventListener("drop", e => { e.preventDefault(); $("drop").classList.remove("over"); handleFiles([...e.dataTransfer.files]); });
+
+addEventListener("keydown", e => {
+  if (!seq || e.target.matches("input[type=number],input[type=text]")) return;
+  const k = e.key;
+  if (k===" "){ e.preventDefault(); $("play").click(); }
+  else if (k==="ArrowRight" && !e.target.matches("input")) seq.currentTime = Math.min(seq.duration, seq.currentTime + 5);
+  else if (k==="ArrowLeft" && !e.target.matches("input")) seq.currentTime = Math.max(0, seq.currentTime - 5);
+  else if (k==="]") setRate(st.rate + 1); else if (k==="[") setRate(st.rate - 1);
+  else if (k==="=" || k==="+") setTr(st.tr + 1); else if (k==="-") setTr(st.tr - 1);
+  else if (/^[0-9]$/.test(k)){ const i = k==="0" ? 9 : +k-1; st.mute[i] = !st.mute[i]; applyAll(); renderMixer(); }
+});
+
+/* ---------- soundfont loading with progress ---------- */
+async function fetchWithProgress(url){
+  const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status);
+  const total = +r.headers.get("Content-Length") || 0, reader = r.body.getReader(), parts = []; let got = 0;
+  for (;;){ const {done, value} = await reader.read(); if (done) break; parts.push(value); got += value.length;
+    status(`Loading sounds ${(got/1048576).toFixed(1)}${total ? " / " + (total/1048576).toFixed(1) : ""} MB`); }
+  const out = new Uint8Array(got); let o = 0; for (const p of parts){ out.set(p, o); o += p.length; }
+  return out.buffer;
+}
+function b64ToBuf(t){
+  t = t.trim();
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(t).buffer;
+  const bin = atob(t), out = new Uint8Array(bin.length);
+  for (let i=0;i<bin.length;i++) out[i] = bin.charCodeAt(i);
+  return out.buffer;
+}
+async function loadSoundFont(buf, name){
+  status("Loading SoundFont " + name + "…");
+  try { await synth.soundBankManager.addSoundBank(buf, "main"); status("SoundFont: " + name); }
+  catch(err){ status("Couldn't read that SoundFont (" + err.message + ")"); }
+}
+
+/* ---------- boot ---------- */
+renderMixer(); updateReadouts();
+try {
+  ctx = new AudioContext();
+  await ctx.audioWorklet.addModule("./processor.js");
+  synth = new WorkletSynthesizer(ctx);
+  master = ctx.createGain(); master.gain.value = 0.8; master.connect(ctx.destination);
+  synth.connect(master);
+  await synth.soundBankManager.addSoundBank(await fetchWithProgress("./GeneralUserGS.sf3"), "main");
+  await synth.isReady;
+  st.drum[9] = true;
+  synth.eventHandler.addEvent("programChange", "ui", e => {
+    const i = e.channel; st.names[i] = e.name; st.drum[i] = !!e.isDrum;
+    const el = $("ins"+i); if (el) el.textContent = e.name;
+    applyChannel(i);
+  });
+  synth.eventHandler.addEvent("channelAdded", "ui", () => renderMixer());
+  seq = new Sequencer(synth);
+  seq.eventHandler.addEvent("songChange", "ui", async ({ midiData }) => {
+    const s = st.songs[seq.songIndex];
+    $("songName").textContent = midiData.getName?.() || s?.name || "Untitled";
+    st.used = new Set();
+    for (const t of midiData.tracks){ const off = (midiData.portChannelOffsetMap||[])[t.port] || 0; for (const c of t.channels) st.used.add(c + off); }
+    st.names = []; renderMixer(); renderPlaylist(); applyAll();
+    st.key = null; updateReadouts();
+    try { st.key = detectKey(await seq.getMIDI()); } catch {}
+    updateReadouts();
+  });
+  seq.eventHandler.addEvent("songEnded", "ui", () => setPlayUI());
+  st.ready = true;
+  status("GeneralUser GS loaded · ready");
+  loadSongs([{ name: "Demo groove", binary: demoMidi(), demo: true }], false);
+} catch (err) {
+  status("Audio couldn't start here: " + err.message);
+}
+
+/* ---------- live display loop ---------- */
+let lastTempo = 0;
+(function tick(){
+  if (seq && st.ready){
+    const d = seq.duration || 0, t = seq.currentTime || 0;
+    if (!seeking){ $("seek").value = d ? Math.round(t/d*1000) : 0; $("tNow").textContent = fmt(t); }
+    $("tEnd").textContent = fmt(d);
+    if (seq.currentTempo !== lastTempo){ lastTempo = seq.currentTempo; updateReadouts(); }
+    for (let i=0;i<nCh();i++){ const m = $("mt"+i); if (m) m.style.height = Math.min(100, (synth.midiChannels[i]?.voiceCount||0) * 12) + "%"; }
+    setPlayUI();
+  }
+  requestAnimationFrame(tick);
+})();
+}
+</script>
+</body>
+</html>
